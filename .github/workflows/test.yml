@@ -43,6 +43,13 @@ jobs:
   test:
     name: Run tests on Node.js ${{ matrix.node-version }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      # barnacle reads job timing and cache signals from the Actions API.
+      actions: read
+      # barnacle authenticates its upload to the Barnacle API with OIDC.
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -53,21 +60,34 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Setup Node.js
+        id: setup-node
         uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
       - name: Run tests
-        run: npm run test:cov
+        run: npm run test:cov -- --reporter=default --reporter=junit --outputFile.junit=junit.xml
 
       - name: Collect coverage
         if: matrix.node-version == 26
         uses: coverallsapp/github-action@v2
         with:
           file: ./coverage/lcov.info
+
+      # Runs on push too: the API's baselines come from default-branch runs.
+      - name: Audit CI run with barnacle
+        if: always() && matrix.node-version == 26
+        uses: rusty-crab-labs/barnacle@v0
+        with:
+          flag: ts
+          ingest: true
+          junit: junit.xml
+          coverage: coverage/lcov.info
+          cache-hit: ${{ steps.setup-node.outputs.cache-hit }}
 
   size:
     name: Check bundle size
